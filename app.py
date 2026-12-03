@@ -626,7 +626,6 @@ elif pagina == "Análisis radiográfico":
                     "umbral. Esto no descarta enfermedades."
                 )
 
-
 # RENDIMIENTO
 
 elif pagina == "Rendimiento":
@@ -634,37 +633,172 @@ elif pagina == "Rendimiento":
     st.title("Rendimiento del modelo")
 
     st.caption("Evaluación experimental de YOLO11m")
-    e1,e2,e3=st.columns(3)
-    with e1: tarjeta("ÉPOCAS COMPLETADAS", "45", "De 150 máximas")
-    with e2: tarjeta("MEJOR ÉPOCA", "20", "Checkpoint best.pt")
-    with e3: tarjeta("ENTRENAMIENTO", "89 min", "Parada temprana")
+
+    # INFORMACIÓN DEL ENTRENAMIENTO
+
+    e1, e2, e3 = st.columns(3)
+
+    with e1:
+        tarjeta("ÉPOCAS COMPLETADAS", "45", "De 150 máximas")
+
+    with e2:
+        tarjeta("MEJOR ÉPOCA", "20", "Checkpoint best.pt")
+
+    with e3:
+        tarjeta("ENTRENAMIENTO", "89 min", "Parada temprana")
+
+    # MÉTRICAS GENERALES
 
     a, b, c, d = st.columns(4)
 
     with a:
-        tarjeta("PRECISION", "—", "Pendiente de evaluación")
+        tarjeta("PRECISION", "62.78%", "Conjunto de prueba")
 
     with b:
-        tarjeta("RECALL", "—", "Pendiente de evaluación")
+        tarjeta("RECALL", "63.63%", "Conjunto de prueba")
 
     with c:
-        tarjeta("mAP50", "—", "Pendiente de evaluación")
+        tarjeta("mAP50", "64.61%", "Conjunto de prueba")
 
     with d:
-        tarjeta("mAP50-95", "—", "Pendiente de evaluación")
+        tarjeta("mAP50-95", "25.81%", "Conjunto de prueba")
+
+    st.divider()
+
+    tarjeta(
+        "F1-SCORE",
+        "63.02%",
+        "Promedio de las cinco categorías"
+    )
+
+    # MÉTRICAS POR CATEGORÍA
+
+    st.subheader("Rendimiento por categoría")
+
+    metricas = pd.DataFrame({
+        "Categoría": [
+            "Caries dental",
+            "Endodoncia existente",
+            "Tercer molar impactado",
+            "Diente ausente",
+            "Raíz retenida"
+        ],
+        "Precision": [
+            43.86, 75.77, 75.56, 62.48, 56.22
+        ],
+        "Recall": [
+            41.94, 91.30, 74.50, 59.06, 51.36
+        ],
+        "F1-Score": [
+            42.87, 82.82, 75.03, 60.72, 53.68
+        ],
+        "AP50": [
+            35.23, 90.83, 83.87, 60.94, 52.18
+        ],
+        "AP50-95": [
+            11.44, 40.92, 37.33, 21.72, 17.66
+        ]
+    })
+
+    st.dataframe(
+        metricas,
+        hide_index=True,
+        use_container_width=True,
+        column_config={
+            "Precision": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+            "Recall": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+            "F1-Score": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+            "AP50": st.column_config.NumberColumn(
+                format="%.2f%%"
+            ),
+            "AP50-95": st.column_config.NumberColumn(
+                format="%.2f%%"
+            )
+        }
+    )
+
+    # GRÁFICAS COMPARATIVAS
+
+    st.subheader("Comparación de métricas")
+
+    st.caption("Precision, Recall y F1-Score por categoría")
+
+    st.bar_chart(
+        metricas.set_index("Categoría")[
+            ["Precision", "Recall", "F1-Score"]
+        ]
+    )
+
+    st.subheader("Rendimiento en detección de objetos")
+
+    st.caption("Comparación de AP50 y AP50-95")
+
+    st.bar_chart(
+        metricas.set_index("Categoría")[
+            ["AP50", "AP50-95"]
+        ]
+    )
+
+    # ANÁLISIS DE RESULTADOS
+
+    st.subheader("Interpretación de resultados")
+
+    st.success(
+        "La categoría con mejor rendimiento fue "
+        "Endodoncia existente, con un AP50 de 90.83% "
+        "y un F1-Score de 82.82%."
+    )
+
+    st.info(
+        "La categoría Tercer molar impactado obtuvo "
+        "un AP50 de 83.87% y un F1-Score de 75.03%."
+    )
+
+    st.warning(
+        "La detección de caries dental presenta "
+        "mayores dificultades, con un AP50 de 35.23%. "
+        "Se requiere mejorar el modelo y ampliar "
+        "la diversidad de los datos."
+    )
+
+    # EXPORTACIÓN DE MÉTRICAS
+
+    st.download_button(
+        label="Descargar métricas CSV",
+        data=metricas.to_csv(index=False).encode("utf-8-sig"),
+        file_name="DentalAI_metricas_test.csv",
+        mime="text/csv"
+    )
+
+    st.divider()
+
+    # CONFIGURACIÓN EXPERIMENTAL
 
     st.subheader("Configuración experimental")
 
     configuracion = {
         "Arquitectura": "YOLO11m",
         "Framework": "PyTorch",
+        "Dataset": "PanoraDent",
+        "Radiografías": 1295,
+        "Categorías seleccionadas": 5,
         "Épocas máximas": 150,
+        "Épocas completadas": 45,
+        "Mejor época": 20,
         "Batch size": 4,
         "Resolución": "1280 px",
         "Optimizador": "AdamW",
         "Learning rate": 0.001,
         "Early Stopping": 25,
-        "GPU de entrenamiento": "Tesla T4"
+        "GPU de entrenamiento": "Tesla T4",
+        "Tiempo de entrenamiento": "89 minutos",
+        "Semilla aleatoria": 42
     }
 
     st.dataframe(
@@ -676,11 +810,25 @@ elif pagina == "Rendimiento":
         use_container_width=True
     )
 
-    st.info(
-        "Las métricas definitivas de prueba están pendientes de incorporar desde metricas_test.csv."
+    # LIMITACIONES
+
+    st.subheader("Limitaciones del modelo")
+
+    st.markdown("""
+    - Desbalance entre las categorías del dataset.
+    - Dificultad para detectar lesiones pequeñas.
+    - Posibilidad de falsos positivos y falsos negativos.
+    - Dependencia de la calidad de las radiografías.
+    - Ausencia de validación clínica externa.
+    - Necesidad de ampliar y diversificar los datos.
+    """)
+
+    st.warning(
+        "DentalAI es un prototipo experimental de uso "
+        "exclusivamente académico. Sus predicciones "
+        "no constituyen diagnósticos odontológicos "
+        "ni sustituyen la evaluación de un profesional."
     )
-
-
 # DATASET
 
 elif pagina == "Dataset":
