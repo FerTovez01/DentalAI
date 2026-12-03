@@ -6,6 +6,7 @@ import pandas as pd
 import cv2
 import io
 import hashlib
+import numpy as np
 
 st.set_page_config(
     page_title="DentalAI | Imaging Studio",
@@ -24,6 +25,47 @@ CLASES = {
     3: "Diente ausente",
     4: "Raíz retenida"
 }
+
+ETIQUETAS = {0: "Caries", 1: "Endodoncia", 2: "Molar impactado", 3: "Ausente", 4: "Raíz retenida"}
+COLORES = {0: "#EF4444", 1: "#22C55E", 2: "#06B6D4", 3: "#EAB308", 4: "#D946EF"}
+
+
+def dibujar_resultado(imagen, resultado):
+    # Numeración compacta: el nombre completo se consulta en la tabla.
+    lienzo = np.array(imagen.convert("RGB")).copy()
+    alto, ancho = lienzo.shape[:2]
+    escala = max(0.4, min(0.85, ancho / 2200))
+    grosor = max(1, round(ancho / 1000))
+    datos = []
+    cajas = sorted(resultado.boxes, key=lambda c: float(c.conf.item()), reverse=True)
+    ocupadas = []
+    for numero, caja in enumerate(cajas, 1):
+        clase = int(caja.cls.item())
+        score = float(caja.conf.item())
+        color_hex = COLORES.get(clase, "#94A3B8")
+        color = tuple(int(color_hex[i:i+2], 16) for i in (1, 3, 5))
+        x1, y1, x2, y2 = map(int, caja.xyxy[0].cpu().tolist())
+        x1, x2 = sorted((max(0, min(ancho-1, x1)), max(0, min(ancho-1, x2))))
+        y1, y2 = sorted((max(0, min(alto-1, y1)), max(0, min(alto-1, y2))))
+        cv2.rectangle(lienzo, (x1,y1), (x2,y2), color, grosor)
+        texto = f"{numero} | {score:.0%}"
+        (tw, th), base = cv2.getTextSize(texto, cv2.FONT_HERSHEY_SIMPLEX, escala, 1)
+        w, h = tw+10, th+base+8
+        candidatos = [(x1,y1-h), (x1,y2+2), (x2-w,y1-h), (x1,y1)]
+        candidatos += [(x1,y1-h-k*h) for k in range(1,5)]
+        elegido = None
+        for x,y in candidatos:
+            x=max(0,min(ancho-w,x)); y=max(0,min(alto-h,y))
+            rect=(x,y,x+w,y+h)
+            if not any(rect[0]<r[2] and rect[2]>r[0] and rect[1]<r[3] and rect[3]>r[1] for r in ocupadas):
+                elegido=rect; break
+        if elegido is not None:
+            x,y,xx,yy=elegido; ocupadas.append(elegido)
+            cv2.rectangle(lienzo,(x,y),(xx,yy),color,-1)
+            cv2.putText(lienzo,texto,(x+5,y+th+3),cv2.FONT_HERSHEY_SIMPLEX,escala,(0,0,0),1,cv2.LINE_AA)
+        datos.append({"ID": numero, "Categoría": CLASES.get(clase,"Desconocida"), "Confianza (%)": round(score*100,2)})
+    return lienzo, datos
+
 
 st.markdown("""
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -351,7 +393,7 @@ if pagina == "Dashboard":
         tarjeta("CATEGORÍAS", "05", "Clases seleccionadas")
 
     with c:
-        tarjeta("ANOTACIONES", "7,792", "Cajas delimitadoras")
+        tarjeta("ANOTACIONES", "7,792", "Cajas de las cinco clases")
 
     with d:
         tarjeta("ARQUITECTURA", "YOLO11m", "Transfer Learning")
@@ -414,6 +456,7 @@ if pagina == "Dashboard":
 elif pagina == "Análisis radiográfico":
 
     st.title("Análisis radiográfico")
+    st.warning("Prototipo académico: las predicciones no son diagnósticos ni recomendaciones de tratamiento.")
 
     st.caption(
         "Utiliza exclusivamente imágenes desidentificadas "
@@ -492,26 +535,7 @@ elif pagina == "Análisis radiográfico":
                                 verbose=False
                             )[0]
 
-                            procesada = cv2.cvtColor(
-                                resultado.plot(),
-                                cv2.COLOR_BGR2RGB
-                            )
-
-                            detecciones = []
-
-                            for caja in resultado.boxes:
-
-                                clase = int(caja.cls.item())
-                                score = float(caja.conf.item())
-
-                                detecciones.append({
-                                    "Categoría": CLASES.get(
-                                        clase, "Desconocida"
-                                    ),
-                                    "Confianza (%)": round(
-                                        score * 100, 2
-                                    )
-                                })
+                            procesada, detecciones = dibujar_resultado(imagen, resultado)
 
                             st.session_state.resultado = {
                                 "id": identificador,
@@ -562,6 +586,8 @@ elif pagina == "Análisis radiográfico":
         ):
 
             st.subheader("Resultados de detección")
+            st.caption("Los números de los recuadros corresponden a la columna ID. La confianza no equivale a exactitud clínica.")
+            st.markdown(" ".join(f'<span style="display:inline-block;margin:4px;padding:5px 9px;border:1px solid {COLORES[i]};border-left:6px solid {COLORES[i]};border-radius:5px;color:#10263B;background:white">{nombre}</span>' for i,nombre in CLASES.items()), unsafe_allow_html=True)
 
             detecciones = datos["datos"]
 
@@ -591,9 +617,8 @@ elif pagina == "Análisis radiográfico":
                     use_container_width=True
                 )
 
-                st.bar_chart(
-                    tabla["Categoría"].value_counts()
-                )
+                st.download_button("Exportar tabla CSV", tabla.to_csv(index=False).encode("utf-8-sig"), "DentalAI_predicciones.csv", "text/csv")
+                st.bar_chart(tabla["Categoría"].value_counts())
 
             else:
                 st.info(
@@ -609,6 +634,10 @@ elif pagina == "Rendimiento":
     st.title("Rendimiento del modelo")
 
     st.caption("Evaluación experimental de YOLO11m")
+    e1,e2,e3=st.columns(3)
+    with e1: tarjeta("ÉPOCAS COMPLETADAS", "45", "De 150 máximas")
+    with e2: tarjeta("MEJOR ÉPOCA", "20", "Checkpoint best.pt")
+    with e3: tarjeta("ENTRENAMIENTO", "89 min", "Parada temprana")
 
     a, b, c, d = st.columns(4)
 
@@ -648,8 +677,7 @@ elif pagina == "Rendimiento":
     )
 
     st.info(
-        "Las métricas reales se incorporarán cuando "
-        "finalice la evaluación del modelo."
+        "Las métricas definitivas de prueba están pendientes de incorporar desde metricas_test.csv."
     )
 
 
