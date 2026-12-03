@@ -294,7 +294,19 @@ with st.sidebar:
     st.markdown("**MOTOR DE DETECCIÓN**")
 
     if MODELO.exists():
-        st.success("YOLO11m disponible")
+        st.markdown("""
+<div style="
+    background: #064E3B;
+    color: #6EE7B7;
+    border: 1px solid #10B981;
+    padding: 14px;
+    border-radius: 10px;
+    font-weight: 600;
+    text-align: center;
+">
+    ● YOLO11m disponible
+</div>
+""", unsafe_allow_html=True)
     else:
         st.info("Modelo pendiente de integración")
 
